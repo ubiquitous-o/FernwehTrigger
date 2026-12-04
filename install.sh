@@ -20,6 +20,10 @@ chmod +x "$DIR/trigger.sh"
 # トークンの置き場所だけ先に用意する（中身は自分で入れる）
 mkdir -p "$(dirname "$TOKEN_FILE")"
 chmod 700 "$(dirname "$TOKEN_FILE")"
+# 空のファイルを先に600で作っておく。あとから中身を入れても、他人に読める瞬間ができない
+if [ ! -e "$TOKEN_FILE" ]; then
+  ( umask 077; : > "$TOKEN_FILE" )
+fi
 if [ ! -s "$TOKEN_FILE" ]; then
   echo "NOTE: no token yet. Put a fine-grained PAT (Actions: Read and write) in:"
   echo "        $TOKEN_FILE"

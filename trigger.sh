@@ -17,6 +17,7 @@
 # macOS標準のbash 3.2とcurlだけで動く（jq・gh・pythonは使わない）。
 
 set -u
+set -f # 設定値（$REPOSなど）をファイル名のパターンとして展開させない
 
 # --- 設定（環境変数で上書きできる） ---
 # 対象リポジトリ（空白区切り）
@@ -71,11 +72,44 @@ minutes_ago() {
   fi
 }
 
+# --- 設定の検査 ---
+# 設定値はURLとJSONにそのまま埋め込む。使える文字を絞って、書き間違いや細工された値が
+# 別の要求（別のパス、余計なクエリ、JSONの別の項目）にならないようにする
+bad_config() {
+  log "ERROR bad $1: '$2'"
+  exit 2
+}
+case "$REF" in
+  ""|*[!A-Za-z0-9._/-]*|*..*) bad_config FERNWEH_REF "$REF" ;;
+esac
+case "$WORKFLOW" in
+  ""|*[!A-Za-z0-9._-]*|*..*) bad_config FERNWEH_WORKFLOW "$WORKFLOW" ;;
+esac
+case "$STALE_MIN" in
+  ""|*[!0-9]*) bad_config FERNWEH_STALE_MIN "$STALE_MIN" ;;
+esac
+[ -n "$REPOS" ] || bad_config FERNWEH_REPOS "$REPOS"
+for repo in $REPOS; do
+  case "$repo" in
+    *[!A-Za-z0-9._/-]*|*..*|*/*/*|/*|*/) bad_config FERNWEH_REPOS "$repo" ;;
+    */*) ;; # owner/name の形だけ通す
+    *) bad_config FERNWEH_REPOS "$repo" ;;
+  esac
+done
+
 # --- トークン ---
 TOKEN="${GITHUB_TOKEN:-}"
 if [ -z "$TOKEN" ] && [ -r "$TOKEN_FILE" ]; then
   TOKEN="$(head -n 1 "$TOKEN_FILE" | tr -d '[:space:]')"
 fi
+# トークンはcurlの設定行に埋め込む。引用符や改行が混ざると別の設定として読まれるので、
+# GitHubのトークンに使われる文字（英数字と _ ）以外があれば止める。中身は表示しない
+case "$TOKEN" in
+  *[!A-Za-z0-9_]*)
+    log "ERROR token has unexpected characters (check $TOKEN_FILE or GITHUB_TOKEN)"
+    exit 1
+    ;;
+esac
 # 読むだけなら公開リポジトリはトークンなしでも通る。起動（POST）には必須
 if [ -z "$TOKEN" ] && [ "$MODE" = "run" ]; then
   log "ERROR no token: put a fine-grained PAT in $TOKEN_FILE (chmod 600)"
